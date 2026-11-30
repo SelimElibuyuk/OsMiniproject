@@ -46,8 +46,26 @@ class ContextManager:  # INTERFACE
         kernel.log("EVICT", pcb, policy=self.policy, tokens=<tokens after the step>).
         Afterwards update pcb.max_context_tokens with the final size.
         """
-        # TODO M3: evict until the context fits, then record the size
-        raise NotImplementedError("M3: evict until the context fits, then record the size")
+        if self.capacity is not None:
+            while self.tokens(pcb) > self.capacity and len(pcb.messages) > PINNED:
+                summarized = False
+                if self.policy == "summarize" and len(pcb.messages) >= PINNED + 2:
+                    a = pcb.messages[PINNED]
+                    b = pcb.messages[PINNED + 1]
+                    summary = self.summarize(a, b)
+                    if count_tokens(summary["content"]) < count_tokens(a["content"]) + count_tokens(b["content"]):
+                        pcb.messages[PINNED:PINNED + 2] = [summary]
+                        pcb.swap.extend([a, b])
+                        summarized = True
+
+                if not summarized:
+                    evicted = pcb.messages.pop(PINNED)
+                    pcb.swap.append(evicted)
+
+                pcb.evictions += 1
+                kernel.log("EVICT", pcb, policy=self.policy, tokens=self.tokens(pcb))
+
+        pcb.max_context_tokens = max(pcb.max_context_tokens, self.tokens(pcb))
 
     def recall(self, pcb, k, kernel):  # INTERFACE
         """The recall(k) system call: a page fault.
@@ -59,5 +77,13 @@ class ContextManager:  # INTERFACE
         and return Ok({"recalled": [their contents, oldest first]}).
         The kernel appends the result to the context and calls enforce again.
         """
-        # TODO M3: page the most recent k swapped messages back in
-        raise NotImplementedError("M3: page the most recent k swapped messages back in")
+        if k < 1:
+            return Err("bad_argument")
+
+        start = max(0, len(pcb.swap) - k)
+        recalled_msgs = pcb.swap[start:]
+        del pcb.swap[start:]
+
+        pcb.page_faults += 1
+        kernel.log("PAGE_FAULT", pcb, k=k, returned=len(recalled_msgs))
+        return Ok({"recalled": [m["content"] for m in recalled_msgs]})
