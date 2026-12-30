@@ -1,0 +1,12 @@
+Own experiment: sched_mix.json, round robin, quantum 8 (only the quantum is changed).
+Written before the run: 2026-12-28 19:30 +03
+
+Reasoning: only a (11 steps) and e (9 steps) need more than 8 steps, so only they are preempted, once each.
+a gives up the LLM after 8 of 11 steps (about 4,080 ms), about 1,530 ms earlier than under FCFS.
+
+Predictions
+1. 8 dispatches and 2 preemptions.
+2. Makespan 17,092 ms and throughput 0.351/s: unchanged.
+3. Average response about 6,600 ms: better than FCFS (7,917), worse than quantum 4 (4,074).
+4. Average waiting about 8,700 ms: the worst of all runs, because a and e are cut just before
+   they finish and then wait behind the whole queue.
